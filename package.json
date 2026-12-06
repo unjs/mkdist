@@ -29,6 +29,7 @@
     "test": "pnpm lint && vitest run --coverage"
   },
   "dependencies": {
+    "acorn": "^8.15.0",
     "autoprefixer": "^10.4.21",
     "citty": "^0.1.6",
     "cssnano": "^9.0.0",

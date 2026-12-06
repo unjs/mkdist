@@ -1,5 +1,6 @@
 import { transform } from "esbuild";
 import jiti from "jiti";
+import { parse, type Identifier, type Literal } from "acorn";
 
 import type { Loader, LoaderResult } from "../loader";
 
@@ -9,6 +10,33 @@ const CM_LETTER_RE = /(?<=\.)(c|m)(?=[jt]s$)/;
 const KNOWN_EXT_RE = /\.(c|m)?[jt]sx?$/;
 
 const TS_EXTS = new Set([".ts", ".mts", ".cts"]);
+
+function isNamedExport(exported: Identifier | Literal) {
+  return exported.type === "Identifier"
+    ? exported.name !== "default"
+    : exported.value !== "default";
+}
+
+function hasNamedExports(contents: string) {
+  try {
+    const { body } = parse(contents, {
+      ecmaVersion: "latest",
+      sourceType: "module",
+    });
+    return body.some(
+      (node) =>
+        (node.type === "ExportAllDeclaration" &&
+          (!node.exported || isNamedExport(node.exported))) ||
+        (node.type === "ExportNamedDeclaration" &&
+          (node.declaration ||
+            node.specifiers.some(({ exported }) => isNamedExport(exported)))),
+    );
+  } catch {
+    // For syntax only Jiti understands, retain its existing compatibility
+    // behavior instead of adding a second parser error.
+    return false;
+  }
+}
 
 export const jsLoader: Loader = async (input, { options }) => {
   if (!KNOWN_EXT_RE.test(input.path) || DECLARATION_RE.test(input.path)) {
@@ -48,11 +76,16 @@ export const jsLoader: Loader = async (input, { options }) => {
   // esm => cjs
   const isCjs = options.format === "cjs";
   if (isCjs) {
-    contents = jiti("")
-      .transform({ source: contents, retainLines: false })
-      .replace(/^exports.default = /gm, "module.exports = ")
-      .replace(/^var _default = exports.default = /gm, "module.exports = ")
-      .replace("module.exports = void 0;", "");
+    const esm = contents;
+    contents = jiti("").transform({ source: contents, retainLines: false });
+    // Keep the default-only compatibility rewrite without discarding named
+    // exports by replacing their shared exports object.
+    if (!contents.includes("exports.default") || !hasNamedExports(esm)) {
+      contents = contents
+        .replace(/^exports.default = /gm, "module.exports = ")
+        .replace(/^var _default = exports.default = /gm, "module.exports = ")
+        .replace("module.exports = void 0;", "");
+    }
   }
 
   let extension = isCjs ? ".js" : ".mjs"; // TODO: Default to .cjs in next major version
