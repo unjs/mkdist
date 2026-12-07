@@ -33,6 +33,36 @@ export { value as default };`,
       "default-namespace.js": `export * as default from "./named";`,
       "star.js": `export default function main() { return "main"; }
 export * from "./named";`,
+      "empty.js": `export {};`,
+      "types-only.ts": `export interface Options { base: string }`,
+      "empty-star.js": `export default function main() { return "empty"; }
+export * from "./empty";`,
+      "zero-star.js": `export default 0;
+export * from "./empty";`,
+      "undefined-star.js": `export default undefined;
+export * from "./empty";`,
+      "one-name.js": `export const version = 1;`,
+      "named-only-star.js": `const marker = "exports.default";
+export * from "./one-name";`,
+      "types-star.ts": `export default function main() { return "types"; }
+export * from "./types-only";`,
+      "default-star.js": `export default function main() { return "default"; }
+export * from "./default-function";`,
+      "transitive-empty.js": `export * from "./empty";`,
+      "transitive-empty-star.js": `const value = () => "transitive";
+export { value as default };
+export * from "./transitive-empty";`,
+      "transitive-named.js": `export * from "./named";`,
+      "transitive-named-star.js": `export default 42;
+export * from "./transitive-named";
+export * from "./empty";`,
+      "explicit-and-empty-star.js": `export default 42;
+export const name = "answer";
+export * from "./empty";`,
+      "empty-external-star.js": `export default function main() { return "external"; }
+export * from "empty-star-target";`,
+      "named-external-star.js": `export default function main() { return "external"; }
+export * from "named-star-target";`,
       "namespace.js": `export default 42;
 export * as ns from "./named";`,
       "named-reexport.js": `export default 42;
@@ -47,6 +77,16 @@ export { version } from "./named";`,
       ),
     );
     await mkdist({ rootDir, format: "cjs", ext: "cjs", loaders: ["js"] });
+
+    // These dependencies are not available when the files are transformed.
+    for (const [name, contents] of [
+      ["empty-star-target", "module.exports = () => {};"],
+      ["named-star-target", "exports.version = 3;"],
+    ]) {
+      const packageDir = join(rootDir, "node_modules", name);
+      await mkdir(packageDir, { recursive: true });
+      await writeFile(join(packageDir, "index.js"), contents);
+    }
   });
 
   afterAll(async () => {
@@ -80,6 +120,53 @@ export { version } from "./named";`,
     expect(star.version).toBe(1);
     expect(star.foo()).toBe("foo");
     expect(star.default()).toBe("main");
+  });
+
+  it("keeps a callable default beside an empty star reexport", () => {
+    expect(load("empty-star")()).toBe("empty");
+  });
+
+  it("keeps falsy default values beside empty star reexports", () => {
+    expect(load("zero-star")).toBe(0);
+    expect(load("undefined-star")).toBeUndefined();
+  });
+
+  it("does not create a default export in a named-only star module", () => {
+    const star = load("named-only-star");
+    expect(star.version).toBe(1);
+    expect(star).not.toHaveProperty("default");
+  });
+
+  it("keeps a callable default beside a types-only star reexport", () => {
+    expect(load("types-star")()).toBe("types");
+  });
+
+  it("keeps a callable default when a star target only exports a default", () => {
+    expect(load("default-star")()).toBe("default");
+  });
+
+  it("keeps a callable default through transitive empty star reexports", () => {
+    expect(load("transitive-empty-star")()).toBe("transitive");
+  });
+
+  it("preserves named exports through transitive and explicit star reexports", () => {
+    const star = load("transitive-named-star");
+    expect(star).toMatchObject({ default: 42, version: 1 });
+    expect(star.foo()).toBe("foo");
+    expect(load("explicit-and-empty-star")).toMatchObject({
+      default: 42,
+      name: "answer",
+    });
+  });
+
+  it("keeps a callable default beside an external star with no named exports", () => {
+    expect(load("empty-external-star")()).toBe("external");
+  });
+
+  it("preserves named exports from an external star", () => {
+    const star = load("named-external-star");
+    expect(star.version).toBe(3);
+    expect(star.default()).toBe("external");
   });
 
   it("preserves explicit reexports", () => {

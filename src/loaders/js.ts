@@ -17,24 +17,36 @@ function isNamedExport(exported: Identifier | Literal) {
     : exported.value !== "default";
 }
 
-function hasNamedExports(contents: string) {
+function getExportKind(contents: string) {
   try {
     const { body } = parse(contents, {
       ecmaVersion: "latest",
       sourceType: "module",
     });
-    return body.some(
-      (node) =>
-        (node.type === "ExportAllDeclaration" &&
-          (!node.exported || isNamedExport(node.exported))) ||
-        (node.type === "ExportNamedDeclaration" &&
-          (node.declaration ||
-            node.specifiers.some(({ exported }) => isNamedExport(exported)))),
-    );
+    if (
+      body.some(
+        (node) =>
+          (node.type === "ExportAllDeclaration" &&
+            node.exported &&
+            isNamedExport(node.exported)) ||
+          (node.type === "ExportNamedDeclaration" &&
+            (node.declaration ||
+              node.specifiers.some(({ exported }) => isNamedExport(exported)))),
+      )
+    ) {
+      return "named";
+    }
+    if (
+      body.some(
+        (node) => node.type === "ExportAllDeclaration" && !node.exported,
+      )
+    ) {
+      return "star";
+    }
   } catch {
     // For syntax only Jiti understands, retain its existing compatibility
     // behavior instead of adding a second parser error.
-    return false;
+    return;
   }
 }
 
@@ -80,7 +92,15 @@ export const jsLoader: Loader = async (input, { options }) => {
     contents = jiti("").transform({ source: contents, retainLines: false });
     // Keep the default-only compatibility rewrite without discarding named
     // exports by replacing their shared exports object.
-    if (!contents.includes("exports.default") || !hasNamedExports(esm)) {
+    const exportKind = contents.includes("exports.default")
+      ? getExportKind(esm)
+      : undefined;
+    if (exportKind === "star") {
+      // A bare star may forward no names, including from a dependency that
+      // is only available at runtime. Decide after Jiti has populated exports.
+      contents +=
+        '\nif (Object.keys(exports).length === 1 && Object.prototype.hasOwnProperty.call(exports, "default")) {\n  module.exports = exports.default;\n}\n';
+    } else if (exportKind !== "named") {
       contents = contents
         .replace(/^exports.default = /gm, "module.exports = ")
         .replace(/^var _default = exports.default = /gm, "module.exports = ")
