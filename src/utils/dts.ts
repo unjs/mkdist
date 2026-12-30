@@ -104,10 +104,6 @@ export function extractDeclarations(
         if (!spec.specifier || !RELATIVE_RE.test(spec.specifier)) {
           continue;
         }
-        // already has the extension of an output file
-        if (/\.[cm]?js$/.test(spec.specifier)) {
-          continue;
-        }
         const srcPath = resolve(filename, "..", spec.specifier);
         const srcDtsPath = srcPath + ext.replace(JS_EXT_RE, ".d.$1ts");
         let specifier = spec.specifier;
@@ -120,6 +116,10 @@ export function extractDeclarations(
           }
         } catch {
           // src file does not exists
+        }
+        // already has the extension of an output file
+        if (/\.[cm]?js$/.test(specifier)) {
+          continue;
         }
         // add file extension for relative paths (`.js` will match the `.d.ts` extension we emit)
         contents = contents.replace(
