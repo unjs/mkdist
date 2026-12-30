@@ -117,6 +117,10 @@ export function extractDeclarations(
         } catch {
           // src file does not exists
         }
+        // already has the extension of an output file
+        if (/\.[cm]?js$/.test(specifier)) {
+          continue;
+        }
         // add file extension for relative paths (`.js` will match the `.d.ts` extension we emit)
         contents = contents.replace(
           spec.code,
