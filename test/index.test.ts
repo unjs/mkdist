@@ -10,6 +10,7 @@ import {
   afterAll,
 } from "vitest";
 import { createLoader } from "../src/loader";
+import { extractDeclarations } from "../src/utils/dts";
 
 describe("mkdist", () => {
   let mkdist: typeof import("../src/make").mkdist;
@@ -256,6 +257,31 @@ describe("mkdist", () => {
       "
     `);
   }, 50_000);
+
+  it("does not add an extension to declaration imports that already have one", () => {
+    const vfs = new Map([
+      [
+        "/src/index.d.ts",
+        [
+          'import type { A } from "./a.js";',
+          'export * from "./b.mjs";',
+          'export * from "./c";',
+          'export declare const d: import("./d.cjs").D;',
+        ].join("\n"),
+      ],
+    ]);
+
+    const output = extractDeclarations(vfs, ["/src/index.ts"], {
+      addRelativeDeclarationExtensions: true,
+    });
+
+    expect(output["/src/index.ts"].contents).toMatchInlineSnapshot(`
+      "import type { A } from "./a.js";
+      export * from "./b.mjs";
+      export * from "./c.js";
+      export declare const d: import("./d.cjs").D;"
+    `);
+  });
 
   describe("mkdist (sass compilation)", () => {
     const rootDir = resolve(__dirname, "fixture");
